@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NYC Congestion-Aware Route Optimizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!--
+      IMPORTANT: You MUST replace "YOUR_GOOGLE_MAPS_API_KEY" below with your actual Google Maps API key.
+      Enable the "Maps JavaScript API", "Places API", "Directions API", and "Geocoding API" in your Google Cloud Console.
+    -->
+    <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyB7W4c4Lb-Q9yNki6neReEC2aSdYtcRc84&libraries=places,geometry"></script>
+    <style>
+        /* Custom styles for a modern, dark theme */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .pac-container { /* Style for Google Maps Autocomplete dropdown */
+            background-color: #2d3748;
+            border: 1px solid #4a5568;
+            border-radius: 0.375rem;
+            color: white;
+        }
+        .pac-item {
+            padding: 0.5rem;
+            cursor: pointer;
+        }
+        .pac-item:hover {
+            background-color: #4a5568;
+        }
+        .pac-item-query {
+            font-weight: 600;
+        }
+        .pac-icon {
+            display: none;
+        }
+    </style>
+     <link rel="preconnect" href="https://fonts.googleapis.com">
+     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="bg-gray-900 text-white flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-4xl bg-gray-800 rounded-xl shadow-2xl p-6 md:p-8 space-y-6">
+
+        <!-- Header -->
+        <div class="text-center">
+            <h1 class="text-3xl md:text-4xl font-bold text-cyan-400">NYC Congestion-Aware Route Optimizer</h1>
+            <p class="text-gray-400 mt-2">Find the smartest, least crowded subway route through the city.</p>
+        </div>
+
+        <!-- API Key Warning -->
+        <div id="api-key-warning" class="bg-red-900 border border-red-700 text-red-200 px-4 py-3 rounded-lg relative hidden" role="alert">
+            <strong class="font-bold">Configuration Needed!</strong>
+            <span class="block sm:inline">Please replace "YOUR_GOOGLE_MAPS_API_KEY" in the HTML file with a valid key to enable map functionality.</span>
+        </div>
+
+        <!-- Input Form -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+            <div>
+                <label for="start-address" class="block text-sm font-medium text-gray-300 mb-1">Start Address</label>
+                <input type="text" id="start-address" placeholder="e.g., Empire State Building" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 focus:ring-2 focus:ring-cyan-500 focus:outline-none transition">
+            </div>
+            <div>
+                <label for="end-address" class="block text-sm font-medium text-gray-300 mb-1">End Address</label>
+                <input type="text" id="end-address" placeholder="e.g., One World Trade Center" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 focus:ring-2 focus:ring-cyan-500 focus:outline-none transition">
+            </div>
+        </div>
+
+        <!-- Action Button -->
+        <button id="find-route-btn" class="w-full bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-3 px-4 rounded-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center justify-center space-x-2">
+            <svg id="search-icon" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <svg id="loader-icon" class="animate-spin h-6 w-6 text-white hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <span id="button-text">Find Optimal Route</span>
+        </button>
+
+        <!-- Results and Map -->
+        <div id="results-container" class="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-6 hidden">
+            <div id="directions-panel" class="bg-gray-900 p-4 rounded-lg h-96 overflow-y-auto">
+                <!-- Directions steps will be injected here -->
+            </div>
+            <div id="map" class="h-96 w-full rounded-lg bg-gray-700"></div>
+        </div>
+    </div>
+
+    <!-- Error Modal -->
+    <div id="error-modal" class="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center p-4 hidden">
+        <div class="bg-gray-800 rounded-lg shadow-xl p-6 w-full max-w-md text-center">
+            <h3 class="text-xl font-bold text-red-500 mb-4">Error</h3>
+            <p id="error-message" class="text-gray-300 mb-6"></p>
+            <button id="close-modal-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-6 rounded-lg transition">Close</button>
+        </div>
+    </div>
+
+<script>
+    // In a full-stack application, this entire script would be replaced by a React frontend.
+    // It would make API calls to a Flask/Node.js backend to get the route calculation.
+
+    // --- DOM ELEMENTS ---
+    const startAddressInput = document.getElementById('start-address');
+    const endAddressInput = document.getElementById('end-address');
+    const findRouteBtn = document.getElementById('find-route-btn');
+    const resultsContainer = document.getElementById('results-container');
+    const directionsPanel = document.getElementById('directions-panel');
+    const mapDiv = document.getElementById('map');
+    const errorModal = document.getElementById('error-modal');
+    const errorMessage = document.getElementById('error-message');
+    const closeModalBtn = document.getElementById('close-modal-btn');
+    const searchIcon = document.getElementById('search-icon');
+    const loaderIcon = document.getElementById('loader-icon');
+    const buttonText = document.getElementById('button-text');
+    const apiKeyWarning = document.getElementById('api-key-warning');
+
+    // --- GOOGLE MAPS & SERVICES ---
+    let map;
+    let directionsService;
+    let directionsRenderer;
+    let geocoder;
+
+    // --- SUBWAY DATA STRUCTURE ---
+    // In a real Flask/Node.js backend, this would be stored in a database.
+    // Edge capacity represents the number of additional passengers a train can fit (higher is better).
+    const subwayGraph = {
+        nodes: {
+            'TimesSq-42St': { lat: 40.7557, lng: -73.9873, name: 'Times Sq-42 St' },
+            'GrandCentral-42St': { lat: 40.7527, lng: -73.9772, name: 'Grand Central-42 St' },
+            'UnionSq-14St': { lat: 40.7347, lng: -73.9907, name: 'Union Sq-14 St' },
+            'FultonSt': { lat: 40.7101, lng: -74.0078, name: 'Fulton St' },
+            'PennStation-34St': { lat: 40.7505, lng: -73.9935, name: '34 St-Penn Station' },
+            'HeraldSq-34St': { lat: 40.7495, lng: -73.9879, name: '34 St-Herald Sq' },
+            'ColumbusCircle-59St': { lat: 40.7682, lng: -73.9819, name: '59 St-Columbus Circle' },
+            'LexingtonAv-53St': { lat: 40.7575, lng: -73.9690, name: 'Lexington Av/53 St' },
+            'W4St-WashingtonSq': { lat: 40.7323, lng: -73.9992, name: 'W 4 St-Wash Sq' },
+        },
+        edges: [] // Edges will be populated dynamically
+    };
+
+    // --- CORE ALGORITHM (EXTRACTED FROM NATIVE APP) ---
+
+    // Function to simulate real-time capacity on train lines
+    function getDynamicCapacity() {
+        // In a real Flask backend, this data would come from a live MTA feed or a predictive model.
+        // Here, we simulate it with random values for demonstration.
+        const baseEdges = [
+            { from: 'TimesSq-42St', to: 'PennStation-34St' }, { from: 'TimesSq-42St', to: 'GrandCentral-42St' },
+            { from: 'TimesSq-42St', to: 'HeraldSq-34St' }, { from: 'TimesSq-42St', to: 'ColumbusCircle-59St' },
+            { from: 'PennStation-34St', to: 'HeraldSq-34St' }, { from: 'PennStation-34St', to: 'UnionSq-14St' },
+            { from: 'HeraldSq-34St', to: 'UnionSq-14St' }, { from: 'GrandCentral-42St', to: 'UnionSq-14St' },
+            { from: 'GrandCentral-42St', to: 'LexingtonAv-53St' }, { from: 'UnionSq-14St', to: 'FultonSt' },
+            { from: 'UnionSq-14St', to: 'W4St-WashingtonSq' }, { from: 'W4St-WashingtonSq', to: 'FultonSt' },
+            { from: 'ColumbusCircle-59St', to: 'W4St-WashingtonSq' }, { from: 'LexingtonAv-53St', to: 'FultonSt' }
+        ];
+
+        subwayGraph.edges = [];
+        baseEdges.forEach(edge => {
+            // Capacity is a random number between 10 (very crowded) and 200 (empty).
+            const capacity = Math.floor(Math.random() * 190) + 10;
+            // Add edges in both directions to simulate a real subway network
+            subwayGraph.edges.push({ from: edge.from, to: edge.to, capacity: capacity });
+            subwayGraph.edges.push({ from: edge.to, to: edge.from, capacity: capacity });
+        });
+    }
+
+    // Widest Path Algorithm (modified Dijkstra's) extracted from the Java files.
+    // This finds the path that maximizes the minimum capacity (the "bottleneck").
+    function findWidestPath(startNode, endNode) {
+        // This entire calculation would be a single API call to a Flask/Node.js backend.
+        const bandwidths = {}; // Stores the max bottleneck capacity to each node
+        const predecessors = {};
+        const unvisited = new Set(Object.keys(subwayGraph.nodes));
+
+        // A simple Priority Queue implementation for demonstration
+        const priorityQueue = {
+            items: [],
+            enqueue(item, priority) { this.items.push({ item, priority }); this.sort(); },
+            dequeue() { return this.items.shift().item; },
+            sort() { this.items.sort((a, b) => b.priority - a.priority); },
+            isEmpty() { return this.items.length === 0; }
+        };
+
+        for (const node in subwayGraph.nodes) {
+            bandwidths[node] = 0;
+            predecessors[node] = null;
+        }
+        bandwidths[startNode] = Infinity;
+        priorityQueue.enqueue(startNode, Infinity);
+
+        while (!priorityQueue.isEmpty()) {
+            const currentNode = priorityQueue.dequeue();
+
+            if (currentNode === endNode) break;
+
+            const neighbors = subwayGraph.edges.filter(edge => edge.from === currentNode);
+
+            neighbors.forEach(edge => {
+                const neighborNode = edge.to;
+
+                // The core of the widest path logic is here:
+                // The new path's bottleneck is the smaller of the current path's bottleneck or the new edge's capacity.
+                const newBandwidth = Math.min(bandwidths[currentNode], edge.capacity);
+
+                if (newBandwidth > bandwidths[neighborNode]) {
+                    bandwidths[neighborNode] = newBandwidth;
+                    predecessors[neighborNode] = currentNode;
+                    priorityQueue.enqueue(neighborNode, newBandwidth);
+                }
+            });
+        }
+
+        // Reconstruct path
+        const path = [];
+        let current = endNode;
+        while (current) {
+            path.unshift(current);
+            current = predecessors[current];
+        }
+
+        return path[0] === startNode ? path : null;
+    }
+
+    // --- UTILITY & HELPER FUNCTIONS ---
+
+    function showError(message) {
+        errorMessage.textContent = message;
+        errorModal.classList.remove('hidden');
+    }
+
+    function toggleLoading(isLoading) {
+        if (isLoading) {
+            searchIcon.classList.add('hidden');
+            loaderIcon.classList.remove('hidden');
+            buttonText.textContent = 'Calculating...';
+            findRouteBtn.disabled = true;
+        } else {
+            searchIcon.classList.remove('hidden');
+            loaderIcon.classList.add('hidden');
+            buttonText.textContent = 'Find Optimal Route';
+            findRouteBtn.disabled = false;
+        }
+    }
+
+    async function geocodeAddress(address) {
+        return new Promise((resolve, reject) => {
+            geocoder.geocode({ 'address': address }, (results, status) => {
+                if (status === 'OK') {
+                    resolve(results[0].geometry.location);
+                } else {
+                    reject('Geocode was not successful for the following reason: ' + status);
+                }
+            });
+        });
+    }
+
+    function findNearestStation(location) {
+        let nearestStationId = null;
+        let minDistance = Infinity;
+
+        for (const stationId in subwayGraph.nodes) {
+            const station = subwayGraph.nodes[stationId];
+            const distance = google.maps.geometry.spherical.computeDistanceBetween(
+                location,
+                new google.maps.LatLng(station.lat, station.lng)
+            );
+            if (distance < minDistance) {
+                minDistance = distance;
+                nearestStationId = stationId;
+            }
+        }
+        return nearestStationId;
+    }
+
+    // --- MAIN APPLICATION LOGIC ---
+
+    async function handleFindRoute() {
+        toggleLoading(true);
+        resultsContainer.classList.add('hidden');
+        directionsPanel.innerHTML = '';
+
+        const startAddress = startAddressInput.value;
+        const endAddress = endAddressInput.value;
+
+        if (!startAddress || !endAddress) {
+            showError("Please enter both a start and end address.");
+            toggleLoading(false);
+            return;
+        }
+
+        try {
+            // 1. Geocode addresses
+            const startLocation = await geocodeAddress(startAddress);
+            const endLocation = await geocodeAddress(endAddress);
+
+            // 2. Find nearest stations
+            const startStationId = findNearestStation(startLocation);
+            const endStationId = findNearestStation(endLocation);
+
+            if (!startStationId || !endStationId) {
+                throw new Error("Could not find a nearby subway station for one of the addresses.");
+            }
+            if (startStationId === endStationId) {
+                showError("Start and end points are closest to the same station. Walking directions will be provided.");
+                displayGoogleMapsRoute(startLocation, endLocation, [], 'WALKING');
+                return;
+            }
+
+            // 3. Simulate and get dynamic capacity data for the subway network
+            getDynamicCapacity();
+
+            // 4. Run the custom widest path algorithm
+            const optimalPath = findWidestPath(startStationId, endStationId);
+
+            if (!optimalPath || optimalPath.length < 2) {
+                showError("Could not find a subway route. The system may be too congested. Showing walking directions.");
+                displayGoogleMapsRoute(startLocation, endLocation, [], 'WALKING');
+                return;
+            }
+
+            // 5. Display the route on the map using waypoints
+            const waypoints = optimalPath.slice(1, -1).map(stationId => {
+                const station = subwayGraph.nodes[stationId];
+                return { location: new google.maps.LatLng(station.lat, station.lng), stopover: true };
+            });
+
+            displayGoogleMapsRoute(startLocation, endLocation, waypoints, 'TRANSIT');
+
+        } catch (error) {
+            showError(error.message || "An unexpected error occurred.");
+        } finally {
+            toggleLoading(false);
+        }
+    }
+
+    function displayGoogleMapsRoute(origin, destination, waypoints, travelMode) {
+        const request = {
+            origin: origin,
+            destination: destination,
+            // Waypoints are NOT supported for TRANSIT mode, so we only add them for other modes.
+            // This was the source of the bug.
+            waypoints: travelMode !== 'TRANSIT' ? waypoints : [],
+            travelMode: travelMode,
+        };
+
+        if (travelMode === 'TRANSIT') {
+            request.transitOptions = { modes: ['SUBWAY'] };
+        }
+
+        directionsService.route(request, (result, status) => {
+            if (status == 'OK') {
+                directionsRenderer.setDirections(result);
+                // Also display text directions
+                directionsPanel.innerHTML = ''; // Clear previous
+                const route = result.routes[0].legs.reduce((acc, leg) => acc.concat(leg.steps), []);
+
+                const startAddress = result.routes[0].legs[0].start_address;
+                const endAddress = result.routes[0].legs[result.routes[0].legs.length - 1].end_address;
+
+                const header = document.createElement('div');
+                header.innerHTML = `<h2 class="text-xl font-bold mb-2 text-cyan-400">Your Route</h2>
+                                  <p class="text-gray-400 text-sm mb-4">From: ${startAddress}<br>To: ${endAddress}</p>`;
+                directionsPanel.appendChild(header);
+
+                route.forEach(step => {
+                    const stepEl = document.createElement('div');
+                    stepEl.classList.add('border-l-2', 'border-cyan-700', 'pl-4', 'pb-4', 'relative');
+                    stepEl.innerHTML = `<div class="absolute -left-[11px] top-1 h-5 w-5 bg-gray-900 border-2 border-cyan-700 rounded-full"></div>
+                                      <p class="font-semibold text-gray-200">${step.instructions.replace(/<[^>]*>/g, '')}</p>
+                                      <p class="text-xs text-gray-500">${step.distance.text} - ${step.duration.text}</p>`;
+                    directionsPanel.appendChild(stepEl);
+                });
+
+
+                resultsContainer.classList.remove('hidden');
+            } else {
+                 showError('Directions request failed due to ' + status + '. This can happen if a transit route is not possible between the points.');
+            }
+        });
+    }
+
+    // --- INITIALIZATION ---
+    function init() {
+        // Check for API Key
+        if (!google || !google.maps || !google.maps.version || google.maps.version.indexOf("YOUR_GOOGLE_MAPS_API_KEY") !== -1) {
+            apiKeyWarning.classList.remove('hidden');
+            findRouteBtn.disabled = true;
+            findRouteBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            return;
+        }
+
+        // Initialize Google Maps services
+        map = new google.maps.Map(mapDiv, {
+            center: { lat: 40.7128, lng: -74.0060 }, // NYC
+            zoom: 12,
+            styles: [ // Dark mode map styles
+                { elementType: "geometry", stylers: [{ color: "#242f3e" }] },
+                { elementType: "labels.text.stroke", stylers: [{ color: "#242f3e" }] },
+                { elementType: "labels.text.fill", stylers: [{ color: "#746855" }] },
+                { featureType: "administrative.locality", elementType: "labels.text.fill", stylers: [{ color: "#d59563" }] },
+                { featureType: "poi", elementType: "labels.text.fill", stylers: [{ color: "#d59563" }] },
+                { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#263c3f" }] },
+                { featureType: "poi.park", elementType: "labels.text.fill", stylers: [{ color: "#6b9a76" }] },
+                { featureType: "road", elementType: "geometry", stylers: [{ color: "#38414e" }] },
+                { featureType: "road", elementType: "geometry.stroke", stylers: [{ color: "#212a37" }] },
+                { featureType: "road", elementType: "labels.text.fill", stylers: [{ color: "#9ca5b3" }] },
+                { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#746855" }] },
+                { featureType: "road.highway", elementType: "geometry.stroke", stylers: [{ color: "#1f2835" }] },
+                { featureType: "road.highway", elementType: "labels.text.fill", stylers: [{ color: "#f3d19c" }] },
+                { featureType: "transit", elementType: "geometry", stylers: [{ color: "#2f3948" }] },
+                { featureType: "transit.station", elementType: "labels.text.fill", stylers: [{ color: "#d59563" }] },
+                { featureType: "water", elementType: "geometry", stylers: [{ color: "#17263c" }] },
+                { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#515c6d" }] },
+                { featureType: "water", elementType: "labels.text.stroke", stylers: [{ color: "#17263c" }] },
+            ]
+        });
+
+        directionsService = new google.maps.DirectionsService();
+        directionsRenderer = new google.maps.DirectionsRenderer();
+        directionsRenderer.setMap(map);
+        geocoder = new google.maps.Geocoder();
+
+        // Setup Autocomplete
+        const autocompleteOptions = {
+            bounds: new google.maps.LatLngBounds( // Bias results to NYC
+                new google.maps.LatLng(40.477399, -74.25909),
+                new google.maps.LatLng(40.917577, -73.700272)
+            ),
+            componentRestrictions: { country: 'us' },
+            fields: ['address_components', 'geometry', 'icon', 'name'],
+            strictBounds: false,
+        };
+        new google.maps.places.Autocomplete(startAddressInput, autocompleteOptions);
+        new google.maps.places.Autocomplete(endAddressInput, autocompleteOptions);
+
+        // Attach event listeners
+        findRouteBtn.addEventListener('click', handleFindRoute);
+        closeModalBtn.addEventListener('click', () => errorModal.classList.add('hidden'));
+    }
+
+    // Load the map and initialize the app
+    google.maps.event.addDomListener(window, 'load', init);
+
+</script>
+</body>
+</html>
+
+
